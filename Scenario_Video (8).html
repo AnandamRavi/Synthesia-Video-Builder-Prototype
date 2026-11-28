@@ -1,0 +1,951 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Synthesia Video Builder</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 28px 16px 48px; background: #f4f6f8; color: #202733; font-family: Arial, Helvetica, sans-serif; }
+  .wrap { max-width: 1180px; margin: auto; }
+  h1 { font-size: 28px; margin: 0 0 8px; }
+  h2 { font-size: 19px; margin: 0 0 14px; }
+  .intro, .hint { color: #5d6875; line-height: 1.5; }
+  .intro { margin: 0 0 18px; }
+  .hint { font-size: 13px; margin: 6px 0 0; }
+  .panel { background: #fff; border: 1px solid #dfe4ea; border-radius: 12px; padding: 22px; margin: 16px 0; }
+  input[type=text], textarea { width: 100%; border: 1px solid #cbd3dc; border-radius: 7px; padding: 10px 12px; font: inherit; }
+  textarea { min-height: 120px; resize: vertical; line-height: 1.5; }
+  textarea.scenario-input { min-height: 190px; }
+  textarea.visual-instructions { min-height: 150px; }
+  .visual-author-note { color: #65707c; font-size: 12px; font-style: italic; line-height: 1.45; margin: 0 0 8px; }
+  label.field-label { display: block; font-weight: 700; margin-bottom: 8px; }
+  .formats { display: flex; gap: 12px; flex-wrap: wrap; }
+  .fmt { border: 2px solid #dce2e9; border-radius: 10px; padding: 12px 18px; cursor: pointer; min-width: 150px; }
+  .fmt:has(input:checked) { border-color: #2459a6; box-shadow: 0 0 0 2px #dce9fb; }
+  .fmt input { position: absolute; opacity: 0; pointer-events: none; }
+  .fmt b { display: block; margin-bottom: 3px; }
+  .fmt span { font-size: 12px; color: #65707c; }
+  .builder-layout { display: grid; grid-template-columns: 205px minmax(360px, 1fr) 320px; gap: 16px; align-items: start; }
+  .screen-nav, .screen-editor, .shared-catalogue { min-width: 0; }
+  .screen-nav, .shared-catalogue { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }
+  .screen-nav .screen-choice { display: block; width: 100%; text-align: left; margin: 0 0 8px; padding: 11px 12px; border: 1px solid #dce2e9; border-radius: 8px; background: #fff; color: #202733; cursor: pointer; }
+  .screen-nav .screen-choice.active { border: 2px solid #2459a6; background: #edf4ff; font-weight: 700; }
+  .screen-editor .panel, .screen-nav.panel, .shared-catalogue.panel { margin: 0; }
+  .shared-catalogue .catalog-section { margin-bottom: 18px; }
+  .catalog-accordion { border-top: 1px solid #e3e8ee; padding: 12px 0; }
+  .catalog-accordion:last-of-type { border-bottom: 1px solid #e3e8ee; }
+  .catalog-accordion > summary { cursor: pointer; list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; font-weight: 700; padding: 3px 0; }
+  .catalog-accordion > summary::-webkit-details-marker { display: none; }
+  .catalog-accordion > summary::after { content: '+'; color: #2459a6; font-size: 20px; line-height: 1; }
+  .catalog-accordion[open] > summary::after { content: '−'; }
+  .catalog-accordion > summary:focus-visible { outline: 3px solid #2459a6; outline-offset: 3px; border-radius: 4px; }
+  .catalog-accordion .accordion-content { padding-top: 10px; }
+  .shared-catalogue .catalog-row { flex-wrap: wrap; max-height: 420px; overflow-y: auto; }
+  .shared-catalogue .catalog-row .asset-card { flex: 1 1 125px; max-width: calc(50% - 5px); }
+  .shared-catalogue .uploads-row .up { flex: 1 1 100%; }
+  .screen-editor .pv { position: static; }
+  @media (max-width: 1050px) { .builder-layout { grid-template-columns: 180px minmax(0, 1fr); } .shared-catalogue { position: static; grid-column: 1 / -1; max-height: none; } .shared-catalogue .catalog-row { max-height: none; } }
+  @media (max-width: 700px) { .builder-layout { grid-template-columns: 1fr; } .screen-nav, .shared-catalogue { position: static; max-height: none; grid-column: auto; } .screen-nav .screen-choice { display: inline-block; width: auto; margin-right: 5px; } }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 10px; }
+  .catalog-row { display: flex; flex-wrap: nowrap; gap: 10px; overflow-x: auto; overflow-y: hidden; padding: 2px 2px 12px; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+  .catalog-row .asset-card { flex: 0 0 150px; min-width: 0; scroll-snap-align: start; }
+  .uploads-row .up { flex: 0 0 190px; min-width: 0; scroll-snap-align: start; }
+  .catalog-row:focus-visible { outline: 3px solid #2459a6; outline-offset: 2px; }
+  .asset-card { display: block; border: 2px solid #dce2e9; border-radius: 10px; overflow: hidden; cursor: pointer; background: #fff; }
+  .asset-card:has(input:checked) { border-color: #2459a6; box-shadow: 0 0 0 2px #dce9fb; }
+  .asset-card:has(input:focus-visible) { outline: 3px solid #2459a6; }
+  .asset-card input { position: absolute; opacity: 0; pointer-events: none; }
+  .thumb { width: 100%; aspect-ratio: 16 / 10; object-fit: contain; display: block; background: #e9edf2; }
+  .asset-info { display: block; padding: 7px 9px 9px; }
+  .asset-name { display: block; font-weight: 700; font-size: 13px; margin-bottom: 2px; }
+  .asset-desc { display: block; color: #65707c; font-size: 11px; line-height: 1.35; }
+  .group-title { font-size: 14px; margin: 18px 0 8px; }
+  .up .ref { margin-top: 5px; padding: 6px 8px; font-size: 12px; }
+  .up .x { margin-top: 4px; padding: 3px 8px; font-size: 12px; background: #fff; color: #9a2b2b; border: 1px solid #e3c3c3; }
+  .upl { display: inline-block; margin-top: 10px; padding: 9px 14px; border: 2px dashed #9db3d3; border-radius: 8px; color: #2459a6; font-weight: 700; font-size: 14px; cursor: pointer; }
+  .upl:has(input:focus-visible) { outline: 3px solid #2459a6; }
+  .stage { position: relative; aspect-ratio: 16 / 9; background: #1d2530; border-radius: 8px; overflow: hidden; }
+  .stage > img:first-child, .stage > video { width: 100%; height: 100%; object-fit: cover; object-position: center top; display: block; }
+  .stage .av { position: absolute; right: 4%; bottom: 14%; width: 30%; aspect-ratio: 4 / 5; object-fit: cover; border: 2px solid #fff; border-radius: 8px; }
+  .cap { display: block; box-sizing: border-box; width: 100%; margin-top: 8px; padding: 8px 10px; background: rgba(15, 20, 28, .88); color: #fff; border-radius: 6px; font-size: 11px; line-height: 1.4; white-space: normal; overflow-wrap: anywhere; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #e6eaef; vertical-align: top; word-break: break-word; }
+  th { background: #f4f6f8; }
+  .warn { background: #fff5e0; border: 1px solid #f0d49a; border-radius: 8px; padding: 10px 14px; margin: 12px 0; font-size: 13px; line-height: 1.5; }
+  .ok { color: #24633c; font-size: 14px; margin-left: 12px; }
+  button.main { border: 0; border-radius: 8px; padding: 12px 18px; background: #2459a6; color: #fff; font-weight: 700; font-size: 15px; cursor: pointer; }
+  button.main:hover { background: #194783; }
+  .note, .footer { color: #6b7480; font-size: 12px; line-height: 1.5; margin-top: 14px; }
+  @media (max-width: 860px) { .scene-grid { grid-template-columns: 1fr; } .pv { position: static; } }
+  @media (max-width: 520px) { .panel { padding: 16px; } .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .onscreen { position: absolute; box-sizing: border-box; min-height: 18%; height: auto; max-height: 34%; padding: 10px 14px; display: flex; align-items: center; color: white; font-size: 12px; font-weight: 600; line-height: 1.35; background: linear-gradient(135deg, rgba(20,20,20,0.88), rgba(45,45,45,0.72)); border-radius: 6px; z-index: 2; overflow-wrap: anywhere; }
+  .onscreen.with-avatar { left: 4%; bottom: 5%; width: 58%; justify-content: flex-start; text-align: left; }
+  .onscreen.full-screen { left: 5%; bottom: 5%; width: 90%; justify-content: center; text-align: center; }
+  .preview-upload { display: inline-block; margin: 8px 0 2px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Synthesia Video Builder</h1>
+<p class="intro">Enter a scenario, choose a format, generate and edit the storyboard, select avatars and visuals, review the screens, then create a private Synthesia test video. CSV export is also available.</p>
+
+<section class="panel">
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+    <span id="saveStatus" class="hint" role="status">No saved project yet.</span>
+    <button id="startNewScenario" type="button">Start New Scenario</button>
+  </div>
+  <label class="field-label" for="scenario">Scenario / reference label</label>
+  <input id="scenario" type="text" value="Scenario Video">
+  <p class="hint">For your own tracking. It becomes the Scenario column and the file name.</p>
+  <label class="field-label" for="scenarioDescription" style="margin-top:18px">Scenario description / source material</label>
+  <textarea id="scenarioDescription" class="scenario-input" placeholder="Paste the complete scenario here, including the situation, context, objectives, audience and any relevant instructions for the video..."></textarea>
+  <p class="hint">This is the actual scenario content that will eventually be sent to the AI for format recommendation and storyboard generation. It is separate from the short reference label above.</p>
+</section>
+
+<section class="panel">
+  <h2>1. Video format</h2>
+  <p class="hint">Ask Gemini to recommend 3, 5 or 7 screens, or choose 1, 3, 5 or 7 screens manually.</p>
+  <p>
+    <button class="main" id="recommendFormat" type="button">
+      Recommend video format
+    </button>
+  </p>
+  <div id="formatRecommendation" class="hint" role="status"></div>
+
+  <div class="formats">
+    <label class="fmt"><input type="radio" name="fmt" value="1" checked><b>1 screen</b><span>One avatar, one visual</span></label>
+    <label class="fmt"><input type="radio" name="fmt" value="3"><b>3 screens</b><span>Three scenes in sequence</span></label>
+    <label class="fmt"><input type="radio" name="fmt" value="5"><b>5 screens</b><span>Five scenes in sequence</span></label>
+    <label class="fmt"><input type="radio" name="fmt" value="7"><b>7 screens</b><span>Seven scenes in sequence</span></label>
+  </div>
+<p>
+  <button class="main" id="generateStoryboard" type="button">
+    Generate Storyboard
+  </button>
+</p>
+
+<div id="storyboardStatus" class="hint" role="status"></div>
+</section>
+
+<div class="builder-layout">
+  <aside class="panel screen-nav" id="screenList" aria-label="Storyboard screens"></aside>
+  <main class="screen-editor" id="scenes" aria-label="Selected screen editor"></main>
+  <aside class="panel shared-catalogue" id="catalogue" aria-label="Shared asset catalogue"></aside>
+</div>
+
+<section class="panel" id="authorRevision">
+  <h2>Author corrections</h2>
+  <p class="hint">Review the storyboard above, then tell Gemini what you want changed. For example: “Give the character their own screen and use their exact quotation.” Your avatar and visual selections will be retained by screen position where possible.</p>
+  <label class="field-label" for="revisionInstructions">What would you like Gemini to change?</label>
+  <textarea id="revisionInstructions" class="scenario-input" placeholder="Describe your corrections in ordinary language. You can request changes to dialogue, screen structure, narration, on-screen text or visual suggestions..."></textarea>
+  <p><button class="main" id="reviseStoryboard" type="button">Revise storyboard</button></p>
+  <div id="revisionStatus" class="hint" role="status" aria-live="polite"></div>
+</section>
+
+<section class="panel">
+  <h2>Final review</h2>
+  <div id="review"></div>
+  <div id="warns"></div>
+  <p>
+    <button class="main" id="generateVideo" type="button">Generate Synthesia Test Video</button>
+    <span id="estimatedDuration" class="hint" role="status">Estimated duration: add spoken text to calculate.</span>
+    <button id="download" type="button">Download CSV</button>
+    <span class="ok" id="status" role="status"></span>
+  </p>
+  <div id="videoStatus" class="hint" role="status" aria-live="polite"></div>
+  <div id="videoResult"></div>
+  <p class="note">Video creation uses Synthesia test mode and private visibility. Test videos are watermarked. Uploads and the reusable library are stored in this browser.</p>
+</section>
+<p class="footer">Prototype · CSV columns per screen: Avatar, Background, Text, Onscreen, VisualInstructions</p>
+</div>
+
+<script>
+const T = d => {
+  if (!d) return '';
+  const link = String(d).trim();
+  const match = link.match(/\/file\/d\/([^/]+)/);
+  if (match) return `https://drive.google.com/thumbnail?id=${match[1]}&sz=w500`;
+  if (link.includes('drive.google.com/thumbnail')) return link;
+  if (!/^https?:\/\//i.test(link)) return `https://drive.google.com/thumbnail?id=${link}&sz=w500`;
+  return link;
+};
+
+let AV = [
+  ['Wes','ab8e5974-091f-4603-a45f-b73814d5a1b1','1aWIMRsIurmJm1naBXuNOrbJhleiiUDm_','Young white male with brown hair'],
+  ['Nico','69d0f81e-8c09-41ba-a33f-4ceea0dc81c3','1sfzwiKbkLaBs9brwkyfGE3s4Hch8rlwK','Man in his early thirties, South Asian looking'],
+  ['Noa','38d66ae9-10cf-41b7-9637-143038d384e1','1CLbFP212_MU1i1xDfrfh5uH_mKuh1kZ3','Young woman in her twenties, dark hair']
+];
+let VG = [
+  ['Videos', [
+    ['Customer Support','pexels-videos.7706636','1HRIewe_RvYuS-7nkZQ_MplVyKgUdM8BO','Young blond woman on a call at her screen'],
+    ['Brainstorming','e3c08314-309a-4ce7-be23-59090769de22','1mQoN25R_IQno2PP-e7lvBlghk5gEBTr9','People in front of a wall of coloured post-its'],
+    ['AI Tools Meeting','b20d70a3-8644-4fe3-b84b-57fa3e212fd2','1aJ2RsvGFm5LCAVoBk-Lro6A0vrzB8pIL','People around a table; AI Tools on the whiteboard']]],
+  ['Images', [
+    ['Angry Customer','pexels-photos.7876306','1X5GjV3a083oIrsd6NgBCGsHzz5AejSFO','Meeting around a desk; faces visibly irate'],
+    ['Client Meeting','pexels-photos.8292805','1xwJoOHBS203YsefVLi-DYRAbb0hxNTBl','Two people sitting across a desk'],
+    ['Laptop','pexels-photos.36123565','18uCMV8twPouEHQyu_rTvj1p5hZL2LeeO','Laptop open on top of a desk']]],
+  ['Synthesia backgrounds', [
+    ['Cozy library lounge','6bf688a8-1366-4de7-ba91-db935abc3e66','1cY48m7NusjyqOMrhMGj-hYaMoFH3uQ1f','Library with cosy chairs'],
+    ['Modern atrium','bcbe4ea4-0703-4d74-b81f-6d8d42da5005','1gBELwA1fHoHZnuByEiIs7mjSqiOZc11z','White hall with white fixtures'],
+    ['Desert mirage','3623141d-d473-4f1c-b9df-bf349a2dabc6','1gAK_tKC4_1x61flgZgsonUNZJJypjjeP','Vector image of desert with cactus']]]
+];
+
+let AVM = {}, CAT = {};
+function rebuildCatalogue(rows) {
+  const avatars = rows.filter(r => r.Category === 'Avatar');
+  const categories = ['Video', 'Image', 'Background'];
+  if (!avatars.length || !categories.some(c => rows.some(r => r.Category === c))) {
+    console.warn('Catalogue incomplete. Keeping existing sample assets.'); return;
+  }
+  AV = avatars.map(r => [r['Asset name'], r['Synthesia Asset ID'] || r['Assets ID'], r.Link, r['Description / Tags']]);
+  VG = [['Videos','Video'],['Images','Image'],['Synthesia backgrounds','Background']]
+    .map(([label, category]) => [label, rows.filter(r => r.Category === category).map(r => [r['Asset name'],r['Synthesia Asset ID'] || r['Assets ID'],r.Link,r['Description / Tags']])])
+    .filter(g => g[1].length);
+  AVM = {}; CAT = {};
+  AV.forEach(a => { AVM[a[1]] = { name: a[0], src: T(a[2]) }; });
+  VG.forEach(g => g[1].forEach(v => { CAT[v[1]] = { name: v[0], src: T(v[2]), group: g[0] }; }));
+}
+
+AV.forEach(a => { AVM[a[1]] = { name: a[0], src: T(a[2]) }; });
+VG.forEach(g => g[1].forEach(v => { CAT[v[1]] = { name: v[0], src: T(v[2]), group: g[0] }; }));
+
+async function loadCatalogue() {
+  const catalogueUrl = 'https://script.google.com/macros/s/AKfycbyYPsbD8TjOtwP31dFQhDNERCE6cvpg0iqALqcFzC4SXqFhZWcJ2QunBd7XvfBDKlwf/exec';
+  try {
+    const response = await fetch(catalogueUrl);
+    if (!response.ok) throw new Error('Could not retrieve catalogue');
+    const data = await response.json();
+    const rows = data.Catalog;
+    if (!Array.isArray(rows) || !rows.length) throw new Error('No catalogue entries found in the Catalog tab');
+    rebuildCatalogue(rows);
+    scenes.forEach(s => {
+      if (!AVM[s.avatar]) s.avatar = AV[0][1];
+      if (!CAT[s.visual] && !s.visual.startsWith('lib:')) s.visual = VG[0][1][0][1];
+    });
+    render();
+    console.log('Catalogue loaded successfully:', rows.length, 'entries');
+  } catch (error) {
+    console.error('Catalogue loading failed:', error);
+    $('scenes').innerHTML = '<p class="hint">The catalogue could not be loaded. Please refresh the page and try again.</p>';
+  }
+}
+
+// AI backend connection
+const AI_BACKEND_URL = 'https://script.google.com/macros/s/AKfycbzbMpiwXprTRGt6ardHV7TZjQ4tLQDkcQwitLdmZC8w70cbJCLiw46Dv0Sv1IOE5ByVNA/exec';
+
+async function callAIBackend(action, data = {}) {
+
+  let username = localStorage.getItem('adviceTesterUsername');
+  let password = localStorage.getItem('adviceTesterPassword');
+
+  if (!username || !password) {
+    username = prompt('Enter your tester username:');
+    if (!username) throw new Error('Username is required.');
+
+    password = prompt('Enter your tester password:');
+    if (!password) throw new Error('Password is required.');
+
+    localStorage.setItem('adviceTesterUsername', username);
+    localStorage.setItem('adviceTesterPassword', password);
+  }
+
+  const response = await fetch(AI_BACKEND_URL, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'text/plain;charset=utf-8'
+    },
+    body: JSON.stringify({
+      action: action,
+      username: username,
+      password: password,
+      ...data
+    })
+  });
+
+  const result = await response.json();
+
+  if (!result.success) {
+    throw new Error(result.error || 'Backend request failed.');
+  }
+
+  return result.result;
+}
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let n = 1, lib = [], csv = '', selectedScene = 0;
+const catalogueOpen = { avatars: false, visuals: false, uploads: false };
+const scenes = Array.from({ length: 7 }, () => ({ avatar: AV[0][1], visual: VG[0][1][0][1], text: '', textField: '', speaker: 'Narrator', speechType: 'Narration', visualInstructionNote: '', visualInstructions: '' }));
+const combinedVisualInstructions = s => [s.visualInstructionNote, s.visualInstructions].filter(Boolean).join('\n\n');
+let storyboardScenario = '';
+let saveTimer = null;
+
+function setSaveStatus(message, isError = false) {
+  const el = $('saveStatus');
+  if (el) {
+    el.textContent = message;
+    el.style.color = isError ? '#9a2b2b' : '';
+  }
+}
+
+function scheduleProjectSave() {
+  setSaveStatus('Saving locally…');
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveProjectNow, 500);
+}
+
+async function saveProjectNow() {
+  const db = await dbp;
+  if (!db) {
+    setSaveStatus('Local saving unavailable in this browser.', true);
+    return;
+  }
+  const project = {
+    id: 'current',
+    scenarioLabel: $('scenario').value,
+    scenarioDescription: $('scenarioDescription').value,
+    screenCount: n,
+    selectedScene: selectedScene,
+    storyboardScenario: storyboardScenario,
+    revisionInstructions: $('revisionInstructions').value,
+    formatRecommendation: $('formatRecommendation').textContent,
+    scenes: scenes.map(scene => ({
+      avatar: scene.avatar, visual: scene.visual, text: scene.text,
+      textField: scene.textField, speaker: scene.speaker,
+      speechType: scene.speechType,
+      visualInstructionNote: scene.visualInstructionNote,
+      visualInstructions: scene.visualInstructions
+    })),
+    savedAt: new Date().toISOString()
+  };
+  try {
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction('projects', 'readwrite');
+      tx.objectStore('projects').put(project);
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error || new Error('Could not save the project.'));
+      tx.onabort = () => reject(tx.error || new Error('Project save was cancelled.'));
+    });
+    setSaveStatus('Saved locally');
+  } catch (error) {
+    setSaveStatus('Could not save locally: ' + error.message, true);
+  }
+}
+
+async function restoreProject() {
+  const db = await dbp;
+  if (!db) {
+    setSaveStatus('Local saving unavailable in this browser.', true);
+    return;
+  }
+  try {
+    const project = await new Promise((resolve, reject) => {
+      const tx = db.transaction('projects', 'readonly');
+      const request = tx.objectStore('projects').get('current');
+      request.onsuccess = () => resolve(request.result || null);
+      request.onerror = () => reject(request.error);
+    });
+    if (!project) return;
+    $('scenario').value = project.scenarioLabel || '';
+    $('scenarioDescription').value = project.scenarioDescription || '';
+    $('revisionInstructions').value = project.revisionInstructions || '';
+    $('formatRecommendation').textContent = project.formatRecommendation || '';
+    n = [1, 3, 5, 7].includes(Number(project.screenCount)) ? Number(project.screenCount) : 1;
+    selectedScene = Math.min(Math.max(Number(project.selectedScene) || 0, 0), n - 1);
+    storyboardScenario = project.storyboardScenario || '';
+    if (Array.isArray(project.scenes)) {
+      project.scenes.slice(0, scenes.length).forEach((saved, i) => Object.assign(scenes[i], saved));
+    }
+    document.querySelectorAll('input[name="fmt"]').forEach(radio => {
+      radio.checked = Number(radio.value) === n;
+    });
+    render();
+    setSaveStatus('Saved locally · restored');
+  } catch (error) {
+    setSaveStatus('Could not restore the saved project: ' + error.message, true);
+  }
+}
+
+async function clearSavedProject() {
+  const db = await dbp;
+  if (!db) return;
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction('projects', 'readwrite');
+    tx.objectStore('projects').delete('current');
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error || new Error('Could not clear the saved project.'));
+  });
+}
+
+/* Reusable asset library: IndexedDB, with in-memory fallback */
+const dbp = new Promise(res => {
+  try {
+    const q = indexedDB.open('advice_lib', 2);
+    q.onupgradeneeded = () => {
+      const db = q.result;
+      if (!db.objectStoreNames.contains('a')) db.createObjectStore('a', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('projects')) db.createObjectStore('projects', { keyPath: 'id' });
+    };
+    q.onsuccess = () => res(q.result);
+    q.onerror = () => res(null);
+  } catch (e) { res(null); }
+});
+async function store(mode, fn) {
+  const db = await dbp; if (!db) return [];
+  return new Promise(res => {
+    try {
+      const t = db.transaction('a', mode), r = fn(t.objectStore('a'));
+      t.oncomplete = () => res(r && r.result);
+      t.onerror = () => res([]);
+    } catch (e) { res([]); }
+  });
+}
+const persist = item => store('readwrite', s => s.put({ id: item.id, name: item.name, kind: item.kind, blob: item.blob, ref: item.ref }));
+async function uploadToSynthesia(file) {
+  const maxBytes = 15 * 1024 * 1024;
+  const allowedTypes = ['image/jpeg', 'image/png', 'image/svg+xml', 'video/mp4', 'video/webm'];
+
+  if (!allowedTypes.includes(file.type.toLowerCase())) {
+    throw new Error('Use a JPG, PNG, SVG, MP4 or WebM file.');
+  }
+  if (file.size > maxBytes) {
+    throw new Error('Please use a file smaller than 15 MB.');
+  }
+
+  const dataUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('The selected file could not be read.'));
+    reader.readAsDataURL(file);
+  });
+
+  const base64Data = String(dataUrl).split(',')[1];
+  if (!base64Data) throw new Error('The selected file could not be converted for upload.');
+
+  return await callAIBackend('uploadAsset', {
+    fileName: file.name,
+    mimeType: file.type,
+    fileData: base64Data
+  });
+}
+
+function resolve(key) {
+  if (key && key.startsWith('lib:')) {
+    const it = lib.find(x => x.id === key.slice(4));
+    return it ? { name: it.name, kind: it.kind === 'video' ? 'video' : 'img', src: it.url, value: it.ref || '', missing: !it.ref, upload: true }
+      : { name: 'Uploaded asset not found', kind: 'img', src: '', value: '', missing: true };
+  }
+  const c = CAT[key];
+  if (!c) return { name: 'No visual selected', kind: 'img', src: '', value: '', missing: true };
+  return { name: c.name, kind: c.kind || 'img', src: c.src || '', value: key, missing: false };
+}
+
+function radio(i, k, val, checked, name, desc, media) {
+  return `<label class="asset-card"><input type="radio" name="${k}${i}" data-i="${i}" data-k="${k}" value="${esc(val)}" ${checked ? 'checked' : ''}>${media}<span class="asset-info"><span class="asset-name">${esc(name)}</span><span class="asset-desc">${esc(desc)}</span></span></label>`;
+}
+const img = src => `<img class="thumb" src="${esc(src)}" alt="" onerror="this.style.visibility='hidden'">`;
+const mediaOf = it => it.kind === 'video' ? `<video class="thumb" src="${it.url}#t=0.5" muted preload="metadata"></video>` : img(it.url);
+
+const OFFSCREEN_AVATAR_SCREENS = { 1: [], 3: [2], 5: [2, 4], 7: [2, 4, 6] };
+const OFFSCREEN_AVATAR_NOTE = 'The selected avatar’s voice will be heard during this screen’s narration, but the avatar itself will not be visible in the video.';
+
+function sceneHTML(i) {
+  const s = scenes[i];
+  return `<section class="panel"><h2>Screen ${i + 1} of ${n}</h2>
+    <p class="hint">Choose assets for this screen in the shared catalogue on the right.</p>
+    <h3 class="group-title">Spoken text (${esc(s.speechType === 'Direct speech' ? s.speaker : 'Narrator')})</h3>
+    <textarea data-t="${i}" aria-label="Spoken text for screen ${i + 1}" placeholder="What should the narrator say on this screen?">${esc(s.text)}</textarea>
+    <h3 class="group-title">Text (displayed in video)</h3>
+    <input type="text" data-textfield="${i}" maxlength="100" value="${esc(s.textField)}" placeholder="Optional: heading or short statement (max 100 characters)" aria-label="Displayed text for screen ${i + 1}">
+    <p class="hint">Optional. Maximum 100 characters, including separators. <span data-count="${i}">${s.textField.length} / 100</span></p>
+    <h3 class="group-title">Visual generation instructions</h3>
+    ${s.visualInstructionNote ? `<p class="visual-author-note">${esc(s.visualInstructionNote)}</p>` : ''}
+    <textarea class="visual-instructions" data-visualinstructions="${i}" aria-label="Visual generation prompt for screen ${i + 1}" placeholder="Your visual-generation prompt will appear here. You can edit it or write your own.">${esc(s.visualInstructions)}</textarea>
+    <h3 class="group-title">Screen preview</h3><div id="pv${i}"></div>
+  </section>`;
+}
+
+function screenListHTML() {
+  return `<h2>Storyboard</h2><p class="hint">Select a screen to edit it.</p>` +
+    Array.from({ length: n }, (_, i) => `<button type="button" class="screen-choice ${i === selectedScene ? 'active' : ''}" data-screen="${i}">Screen ${i + 1}${scenes[i].text.trim() ? ' · Ready' : ' · Empty'}</button>`).join('');
+}
+
+function catalogueHTML() {
+  const i = selectedScene, s = scenes[i];
+  const avs = AV.map(a => radio(i, 'avatar', a[1], s.avatar === a[1], a[0], a[3], img(T(a[2])))).join('');
+  const vis = VG.map(g => `<div class="catalog-section"><h3 class="group-title">${g[0]}</h3><div class="catalog-row" aria-label="${g[0]} choices">${g[1].map(v => radio(i, 'visual', v[1], s.visual === v[1], v[0], v[3], img(T(v[2])))).join('')}</div></div>`).join('');
+  const ups = lib.map(it => {
+    const description = it.uploading ? 'Uploading to Synthesia…' : it.ref ? 'Uploaded to Synthesia' : it.error ? 'Upload failed — select the file again to retry' : (it.kind === 'video' ? 'Uploaded video' : 'Uploaded image');
+    return `<div class="up">${radio(i, 'visual', 'lib:' + it.id, s.visual === 'lib:' + it.id, it.name, description, mediaOf(it))}<input class="ref" type="text" data-ref="${it.id}" value="${esc(it.ref)}" placeholder="Synthesia asset ID or URL" aria-label="Synthesia asset ID or URL for ${esc(it.name)}"><button class="x" data-del="${it.id}" type="button">Remove</button></div>`;
+  }).join('');
+  const avatarIsOffscreen = (OFFSCREEN_AVATAR_SCREENS[n] || []).includes(i + 1);
+  return `<h2>Shared asset catalogue</h2><p class="hint">Selections apply to Screen ${i + 1}.</p>
+    <details class="catalog-accordion" data-catalog-section="avatars" ${catalogueOpen.avatars ? 'open' : ''}>
+      <summary>Avatars</summary><div class="accordion-content">
+        <div class="catalog-row" aria-label="Avatar choices">${avs}</div>
+        ${avatarIsOffscreen ? `<p class="hint">${esc(OFFSCREEN_AVATAR_NOTE)}</p>` : ''}
+      </div>
+    </details>
+    <details class="catalog-accordion" data-catalog-section="visuals" ${catalogueOpen.visuals ? 'open' : ''}>
+      <summary>Backgrounds and visuals</summary><div class="accordion-content">${vis}</div>
+    </details>
+    <details class="catalog-accordion" data-catalog-section="uploads" ${catalogueOpen.uploads ? 'open' : ''}>
+      <summary>My uploads (${lib.length})</summary><div class="accordion-content">
+        ${lib.length ? `<div class="catalog-row uploads-row" aria-label="My uploaded assets">${ups}</div>` : '<p class="hint">Nothing uploaded yet.</p>'}
+      </div>
+    </details>`;
+}
+
+function preview(i) {
+  const s = scenes[i];
+  const avatarIsOffscreen = (OFFSCREEN_AVATAR_SCREENS[n] || []).includes(i + 1);
+  const showAvatar = !avatarIsOffscreen;
+  const a = showAvatar ? AVM[s.avatar] : null;
+  const v = resolve(s.visual);
+  const bg = v.kind === 'video' ? `<video src="${v.src}#t=0.5" muted preload="metadata"></video>` : `<img src="${esc(v.src)}" alt="" onerror="this.style.visibility='hidden'">`;
+  const avatar = a ? `<img class="av" src="${esc(a.src)}" alt="${esc(a.name)}" onerror="this.style.visibility='hidden'">` : '';
+  const cap = s.text.trim() ? esc(s.text.trim()) : '<i>No narration yet</i>';
+  const onscreen = s.textField.trim() ? `<div class="onscreen ${showAvatar ? 'with-avatar' : 'full-screen'}">${esc(s.textField)}</div>` : '';
+  const description = a ? `${esc(a.name)} on “${esc(v.name)}”. Approximate still.` : `Full-screen visual: ${esc(v.name)}. Approximate still.`;
+  $('pv' + i).innerHTML = `<div class="stage">${bg}${avatar}${onscreen}</div><label class="upl preview-upload">+ Upload image or video<input type="file" accept="image/*,video/*" data-up="${i}" hidden></label><div class="cap">${cap}</div><p class="hint">${description}</p>`;
+}
+
+function review() {
+  const head = ['Scenario', 'ScenarioDescription'], row = [$('scenario').value.trim(), $('scenarioDescription').value.trim()], warns = [];
+  let totalWords = 0;
+  let html = '<table><tr><th>Screen</th><th>Speaker</th><th>Speech type</th><th>Avatar</th><th>Visual</th><th>Value sent</th><th>Spoken text</th><th>Words / duration</th><th>On-screen text</th><th>Visual generation instructions</th></tr>';
+  for (let i = 0; i < n; i++) {
+    const s = scenes[i], v = resolve(s.visual);
+    const w = s.text.trim() ? s.text.trim().split(/\s+/).length : 0;
+    totalWords += w;
+    head.push('Speaker' + (i + 1), 'SpeechType' + (i + 1), 'Avatar' + (i + 1), 'Background' + (i + 1), 'Text' + (i + 1), 'Onscreen' + (i + 1), 'VisualInstructions' + (i + 1));
+    row.push(s.speaker, s.speechType, s.avatar, v.value, s.text, s.textField, combinedVisualInstructions(s));
+    html += `<tr><td>${i + 1}</td><td>${esc(s.speaker || 'Narrator')}</td><td>${esc(s.speechType || 'Narration')}</td><td>${esc(AVM[s.avatar]?.name || '')}</td><td>${esc(v.name)}</td><td>${v.missing ? '<i>missing</i>' : esc(v.value)}</td><td>${esc(s.text || '')}</td><td>${w} (≈${Math.round(w / 2.6)} s)</td><td>${esc(s.textField || '')}</td><td>${esc(combinedVisualInstructions(s))}</td></tr>`;
+    if (!w) warns.push(`Screen ${i + 1} has no spoken text.`);
+    if (s.speechType === 'Direct speech' && (OFFSCREEN_AVATAR_SCREENS[n] || []).includes(i + 1)) warns.push(`Screen ${i + 1} is marked Direct speech, but the selected Synthesia template hides the avatar on this screen. Use a visible-avatar screen or change this to Reported speech.`);
+    if (s.speechType === 'Direct speech' && !(s.speaker || '').trim()) warns.push(`Screen ${i + 1} needs a named speaker for direct speech.`);
+    if (v.missing) warns.push(`Screen ${i + 1} uses “${esc(v.name)}”, which needs a Synthesia asset ID or URL (add it under My uploads).`);
+    if (s.textField.length > 100) warns.push(`Screen ${i + 1} has more than 100 characters of on-screen text.`);
+    if (!s.visualInstructions.trim()) warns.push(`Screen ${i + 1} has no visual generation instructions yet.`);
+  }
+  $('review').innerHTML = html + '</table>';
+  $('warns').innerHTML = warns.length ? `<div class="warn">${warns.join('<br>')}</div>` : '';
+  const duration = Math.round(totalWords / 2.6);
+  const minutes = Math.floor(duration / 60);
+  const seconds = duration % 60;
+  $('estimatedDuration').textContent = totalWords
+    ? `Estimated narration: about ${minutes ? minutes + ' min ' : ''}${seconds} sec (spoken text only)`
+    : 'Estimated duration: add spoken text to calculate.';
+  const cell = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  csv = '\uFEFF' + [head, row].map(r => r.map(cell).join(',')).join('\r\n');
+  return warns;
+}
+
+function render() {
+  if (selectedScene >= n) selectedScene = n - 1;
+  $('screenList').innerHTML = screenListHTML();
+  $('scenes').innerHTML = sceneHTML(selectedScene);
+  $('catalogue').innerHTML = catalogueHTML();
+  preview(selectedScene);
+  review();
+}
+
+document.addEventListener('toggle', e => {
+  const section = e.target;
+  if (section.matches('details[data-catalog-section]')) {
+    catalogueOpen[section.dataset.catalogSection] = section.open;
+
+    // Keep the asset catalogue as a single-open accordion.
+    if (section.open) {
+      document.querySelectorAll('#catalogue details[data-catalog-section]').forEach(other => {
+        if (other !== section) {
+          other.open = false;
+          catalogueOpen[other.dataset.catalogSection] = false;
+        }
+      });
+    }
+  }
+}, true);
+
+document.addEventListener('change', async e => {
+  const t = e.target;
+  if (t.name === 'fmt') { n = +t.value; selectedScene = Math.min(selectedScene, n - 1); render(); scheduleProjectSave(); }
+  else if (t.dataset.k) { scenes[+t.dataset.i][t.dataset.k] = t.value; preview(+t.dataset.i); review(); scheduleProjectSave(); }
+  else if (t.dataset.ref) { const it = lib.find(x => x.id === t.dataset.ref); if (it) { it.ref = t.value.trim(); await persist(it); review(); scheduleProjectSave(); } }
+  else if (t.dataset.up !== undefined && t.files[0]) {
+    const f = t.files[0];
+    const it = { id: 'u' + Date.now(), name: f.name, kind: f.type.startsWith('video') ? 'video' : 'image', blob: f, ref: '', url: URL.createObjectURL(f), uploading: true, error: '' };
+    lib.push(it);
+    scenes[+t.dataset.up].visual = 'lib:' + it.id;
+    await persist(it);
+    render();
+    scheduleProjectSave();
+
+    try {
+      const uploaded = await uploadToSynthesia(f);
+      it.ref = uploaded.assetId;
+      it.uploading = false;
+      it.error = '';
+      await persist(it);
+      render();
+      scheduleProjectSave();
+    } catch (error) {
+      it.uploading = false;
+      it.error = error.message || 'Upload failed.';
+      render();
+      scheduleProjectSave();
+      alert('The file is saved in My uploads in this browser, but it was not uploaded to Synthesia. ' + it.error);
+    } finally {
+      t.value = '';
+    }
+  }
+  else if (t.dataset.del) {
+    const id = t.dataset.del;
+    lib = lib.filter(x => x.id !== id);
+    scenes.forEach(s => { if (s.visual === 'lib:' + id) s.visual = VG[0][1][0][1]; });
+    const db = await dbp;
+    if (db) { try { db.transaction('a', 'readwrite').objectStore('a').delete(id); } catch (err) { console.warn(err); } }
+    render();
+    scheduleProjectSave();
+  }
+});
+
+document.addEventListener('click', async e => {
+  const screenButton = e.target.closest('button[data-screen]');
+  if (screenButton) {
+    selectedScene = Number(screenButton.dataset.screen);
+    render();
+    scheduleProjectSave();
+    return;
+  }
+  const button = e.target.closest('button[data-del]');
+  if (!button) return;
+
+  const id = button.dataset.del;
+  lib = lib.filter(x => x.id !== id);
+  scenes.forEach(s => {
+    if (s.visual === 'lib:' + id) s.visual = VG[0][1][0][1];
+  });
+
+  await store('readwrite', s => s.delete(id));
+  render();
+  scheduleProjectSave();
+});
+
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.dataset.t !== undefined) {
+    scenes[+t.dataset.t].text = t.value; preview(+t.dataset.t); $('screenList').innerHTML = screenListHTML(); review(); scheduleProjectSave();
+  } else if (t.dataset.textfield !== undefined) {
+    const i = +t.dataset.textfield; scenes[i].textField = t.value;
+    const counter = document.querySelector(`[data-count="${i}"]`);
+    if (counter) counter.textContent = `${t.value.length} / 100`;
+    preview(i); review(); scheduleProjectSave();
+  } else if (t.dataset.visualinstructions !== undefined) {
+    scenes[+t.dataset.visualinstructions].visualInstructions = t.value; review(); scheduleProjectSave();
+  } else if (t.id === 'scenario' || t.id === 'scenarioDescription') {
+    review(); scheduleProjectSave();
+  }
+});
+
+$('recommendFormat').addEventListener('click', async () => {
+
+  const scenario = $('scenarioDescription').value.trim();
+  const output = $('formatRecommendation');
+  const button = $('recommendFormat');
+
+  if (!scenario) {
+    output.textContent = 'Please enter the scenario description first.';
+    return;
+  }
+
+  button.disabled = true;
+  output.textContent = 'Gemini is analysing your scenario...';
+
+  try {
+    const result = await callAIBackend('recommendFormat', {
+      scenario: scenario
+    });
+
+    const recommended = Number(result.recommendedScreens);
+
+    if (![3, 5, 7].includes(recommended)) {
+      throw new Error('Gemini returned an unexpected screen recommendation.');
+    }
+
+    document.querySelector(
+      `input[name="fmt"][value="${recommended}"]`
+    ).checked = true;
+
+    n = recommended;
+    render();
+    scheduleProjectSave();
+
+    output.textContent =
+      `Gemini recommends ${recommended} screens. Reason: ${result.reason}`;
+
+  } catch (error) {
+    output.textContent = 'Recommendation failed: ' + error.message;
+  } finally {
+    button.disabled = false;
+  }
+
+});
+
+$('reviseStoryboard').addEventListener('click', async () => {
+  const scenario = $('scenarioDescription').value.trim();
+  const instructions = $('revisionInstructions').value.trim();
+  const output = $('revisionStatus');
+  const button = $('reviseStoryboard');
+
+  if (!scenario) {
+    output.textContent = 'Please enter the original source scenario first.';
+    return;
+  }
+  if (!instructions) {
+    output.textContent = 'Please describe the corrections you want.';
+    return;
+  }
+
+  button.disabled = true;
+  output.textContent = 'Gemini is reviewing your instructions and revising the storyboard...';
+
+  try {
+    const currentScreens = scenes.slice(0, n).map((s, i) => ({
+      screenNumber: i + 1,
+      speaker: s.speaker,
+      speechType: s.speechType,
+      narration: s.text,
+      onScreenText: s.textField,
+      mediaDescription: s.visualInstructionNote,
+      imageGenerationPrompt: s.visualInstructions
+    }));
+
+    const result = await callAIBackend('reviseStoryboard', {
+      scenario: scenario,
+      screenCount: n,
+      currentScreens: currentScreens,
+      instructions: instructions
+    });
+
+    const revisedCount = Number(result.screenCount);
+    if (![1, 3, 5, 7].includes(revisedCount) ||
+        !Array.isArray(result.screens) ||
+        result.screens.length !== revisedCount) {
+      throw new Error('Gemini returned an invalid revised storyboard. Your existing storyboard has been kept.');
+    }
+
+    result.screens.forEach((screen, i) => {
+      scenes[i].text = screen.narration || '';
+      scenes[i].textField = screen.onScreenText || '';
+      scenes[i].speaker = screen.speaker || 'Narrator';
+      scenes[i].speechType = screen.speechType || 'Narration';
+      scenes[i].visualInstructionNote =
+        screen.mediaDescription && screen.mediaDescription !== 'Not required'
+          ? screen.mediaDescription : '';
+      scenes[i].visualInstructions =
+        screen.imageGenerationPrompt && screen.imageGenerationPrompt !== 'Not required'
+          ? screen.imageGenerationPrompt : '';
+    });
+
+    n = revisedCount;
+    storyboardScenario = scenario;
+    document.querySelectorAll('input[name="fmt"]').forEach(radio => {
+      radio.checked = Number(radio.value) === revisedCount;
+    });
+    render();
+    output.textContent = result.changeSummary ||
+      'Storyboard revised. Please review the changes before proceeding.';
+    scheduleProjectSave();
+  } catch (error) {
+    output.textContent = 'Revision failed: ' + error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$('generateStoryboard').addEventListener('click', async () => {
+
+  const scenario = $('scenarioDescription').value.trim();
+  const screenCount = Number(
+    document.querySelector('input[name="fmt"]:checked').value
+  );
+  const output = $('storyboardStatus');
+  const button = $('generateStoryboard');
+
+  if (!scenario) {
+    output.textContent = 'Please enter the scenario description first.';
+    return;
+  }
+  const hasExistingStoryboard = scenes.slice(0, n).some(scene =>
+    scene.text.trim() || scene.textField.trim() || scene.visualInstructions.trim()
+  );
+  if (hasExistingStoryboard && storyboardScenario && scenario !== storyboardScenario) {
+    if (!confirm('You are about to generate a storyboard from a different scenario. This will replace the current storyboard. Continue?')) return;
+  }
+
+  button.disabled = true;
+  output.textContent = 'Gemini is generating your storyboard...';
+
+  try {
+    const result = await callAIBackend('generateStoryboard', {
+      scenario: scenario,
+      screenCount: screenCount
+    });
+
+    if (!result.screens || result.screens.length !== screenCount) {
+      throw new Error('The backend returned an unexpected number of screens.');
+    }
+
+    n = screenCount;
+    storyboardScenario = scenario;
+
+result.screens.forEach((screen, i) => {
+  scenes[i].text = screen['Narration'] || '';
+  scenes[i].textField = screen['Text'] || '';
+  scenes[i].speaker = screen['Speaker'] || 'Narrator';
+  scenes[i].speechType = screen['Speech Type'] || 'Narration';
+
+  scenes[i].visualInstructionNote =
+    screen['Media Description'] && screen['Media Description'] !== 'Not required'
+      ? screen['Media Description'] : '';
+  scenes[i].visualInstructions =
+    screen['Image Generation Prompt'] && screen['Image Generation Prompt'] !== 'Not required'
+      ? screen['Image Generation Prompt'] : '';
+});
+
+    render();
+
+    output.textContent =
+      `Storyboard generated successfully: ${screenCount} screens. You can now edit the content below.`;
+    scheduleProjectSave();
+
+  } catch (error) {
+    output.textContent = 'Storyboard generation failed: ' + error.message;
+  } finally {
+    button.disabled = false;
+  }
+
+});
+
+async function wait(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
+
+async function checkSynthesiaVideo(videoId) {
+  const statusBox = $('videoStatus'), resultBox = $('videoResult');
+  for (let attempt = 1; attempt <= 60; attempt++) {
+    await wait(10000);
+    const result = await callAIBackend('getVideoStatus', { videoId: videoId });
+    const state = String(result.status || 'unknown').toLowerCase();
+    statusBox.textContent = 'Synthesia status: ' + state.replace(/_/g, ' ') +
+      ' (check ' + attempt + ' of 60).';
+    if (['complete', 'completed', 'ready'].includes(state)) {
+      if (result.download) {
+        const url = esc(result.download);
+        resultBox.innerHTML = '<p><strong>Your test video is ready.</strong></p>' +
+          '<video controls playsinline style="width:100%;max-width:760px" src="' + url + '"></video>' +
+          '<p><a href="' + url + '" target="_blank" rel="noopener">Open or download the completed video</a></p>';
+      } else {
+        resultBox.textContent = 'The video is ready, but Synthesia did not return a download link. Video ID: ' + (result.videoId || videoId);
+      }
+      statusBox.textContent = 'Video generation complete.';
+      return;
+    }
+    if (state === 'failed' || state === 'error') throw new Error('Synthesia reported that video generation failed. Video ID: ' + videoId);
+  }
+  statusBox.textContent = 'The video is still processing. Video ID: ' + videoId + '. You can try checking its status again later.';
+}
+
+$('generateVideo').addEventListener('click', async () => {
+  const button = $('generateVideo'), statusBox = $('videoStatus'), resultBox = $('videoResult');
+  const blockingWarnings = [];
+  for (let i = 0; i < n; i++) {
+    const s = scenes[i], visual = resolve(s.visual);
+    if (!s.text.trim()) blockingWarnings.push('Screen ' + (i + 1) + ' needs narration.');
+    if (visual.missing || !visual.value) blockingWarnings.push('Screen ' + (i + 1) + ' needs a Synthesia visual asset ID or URL.');
+    if (!s.avatar || !AVM[s.avatar]) blockingWarnings.push('Please select an avatar for Screen ' + (i + 1) + '.');
+    if (s.textField.length > 100) blockingWarnings.push('Screen ' + (i + 1) + ' has more than 100 characters of on-screen text.');
+  }
+  if (blockingWarnings.length) {
+    statusBox.textContent = 'Please correct these items before generating the video.';
+    resultBox.innerHTML = '<div class="warn">' + blockingWarnings.map(esc).join('<br>') + '</div>';
+    return;
+  }
+  const videoScenes = scenes.slice(0, n).map((s, i) => ({
+    text: s.text,
+    onscreen: s.textField,
+    background: resolve(s.visual).value,
+    avatar: s.avatar
+  }));
+  button.disabled = true; $('download').disabled = true;
+  statusBox.textContent = 'Sending your reviewed ' + n + '-screen storyboard to Synthesia in test mode...';
+  resultBox.innerHTML = '';
+  try {
+    const created = await callAIBackend('generateVideo', {
+      screenCount: n, scenes: videoScenes,
+      title: $('scenario').value.trim() || 'Synthesia Video Builder'
+    });
+    if (!created.videoId) throw new Error('Synthesia did not return a video ID.');
+    statusBox.textContent = 'Synthesia accepted the request. Video ID: ' + created.videoId + '. Waiting for the video to finish...';
+    await checkSynthesiaVideo(created.videoId);
+  } catch (error) {
+    statusBox.textContent = 'Video generation: ' + error.message;
+  } finally {
+    button.disabled = false; $('download').disabled = false;
+  }
+});
+
+$('startNewScenario').addEventListener('click', async () => {
+  if (!confirm('Start a new scenario? Your current scenario, storyboard and edits will be cleared. Uploaded assets in My uploads will be kept.')) return;
+  clearTimeout(saveTimer);
+  try {
+    await clearSavedProject();
+    $('scenario').value = '';
+    $('scenarioDescription').value = '';
+    $('revisionInstructions').value = '';
+    $('formatRecommendation').textContent = '';
+    $('storyboardStatus').textContent = '';
+    $('revisionStatus').textContent = '';
+    $('videoStatus').textContent = '';
+    $('videoResult').innerHTML = '';
+    n = 1;
+    selectedScene = 0;
+    storyboardScenario = '';
+    scenes.forEach(scene => {
+      scene.avatar = AV[0][1];
+      scene.visual = VG[0][1][0][1];
+      scene.text = '';
+      scene.textField = '';
+      scene.speaker = 'Narrator';
+      scene.speechType = 'Narration';
+      scene.visualInstructionNote = '';
+      scene.visualInstructions = '';
+    });
+    document.querySelectorAll('input[name="fmt"]').forEach(radio => {
+      radio.checked = radio.value === '1';
+    });
+    render();
+    setSaveStatus('New scenario ready. Your uploaded assets are still available.');
+  } catch (error) {
+    setSaveStatus('Could not start a new scenario: ' + error.message, true);
+  }
+});
+
+$('download').addEventListener('click', () => {
+  const w = review();
+  if (w.length && !confirm('There are warnings:\n\n' + w.map(x => x.replace(/<[^>]+>|&[a-z#0-9]+;/g, '')).join('\n') + '\n\nDownload anyway?')) return;
+  const name = ($('scenario').value.trim() || 'Advice_Video').replace(/[^a-z0-9_-]+/gi, '_') + '_' + n + 'screen.csv';
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+  a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  $('status').textContent = 'CSV downloaded.';
+});
+
+store('readonly', s => s.getAll()).then(async items => {
+  lib = (items || []).map(x => ({ ...x, url: URL.createObjectURL(x.blob) }));
+  await loadCatalogue();
+  await restoreProject();
+});
+</script>
+</body>
+</html>
