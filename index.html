@@ -83,6 +83,10 @@
   .onscreen.with-avatar { left: 4%; bottom: 5%; width: 58%; justify-content: flex-start; text-align: left; }
   .onscreen.full-screen { left: 5%; bottom: 5%; width: 90%; justify-content: center; text-align: center; }
   .preview-upload { display: inline-block; margin: 8px 0 2px; }
+  .field-pair { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .field-pair>div { min-width:0; }
+  .field-select { width:100%; border:1px solid #cbd3dc; border-radius:7px; padding:10px 12px; font:inherit; background:#fff; }
+  @media (max-width:520px) { .field-pair { grid-template-columns:1fr; } }
 </style>
 </head>
 <body>
@@ -231,9 +235,7 @@ async function loadCatalogue() {
   }
 }
 
-// AI backend connection
-const AI_BACKEND_URL = 'https://script.google.com/macros/s/AKfycbzbMpiwXprTRGt6ardHV7TZjQ4tLQDkcQwitLdmZC8w70cbJCLiw46Dv0Sv1IOE5ByVNA/exec';
-
+const AI_BACKEND_URL = 'https://script.google.com/macros/s/AKfycbxkmkSOPqJQgHLcalc9vljpBsoeKdwtlBbldFfQiMJfl4SbaUZXDPZi9GTzNyqGU2ryZA/exec';
 async function callAIBackend(action, data = {}) {
 
   let username = localStorage.getItem('adviceTesterUsername');
@@ -276,8 +278,11 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let n = 1, lib = [], csv = '', selectedScene = 0;
 const catalogueOpen = { avatars: false, visuals: false, uploads: false };
-const scenes = Array.from({ length: 7 }, () => ({ avatar: AV[0][1], visual: VG[0][1][0][1], text: '', textField: '', speaker: 'Narrator', speechType: 'Narration', visualInstructionNote: '', visualInstructions: '' }));
-const combinedVisualInstructions = s => [s.visualInstructionNote, s.visualInstructions].filter(Boolean).join('\n\n');
+const makeEmptyScene = () => ({avatar:AV[0][1],visual:VG[0][1][0][1],avatarVisibility:'Show',narrationA:'',narrationB:'',textA:'',textB:'',speaker:'Narrator',speechType:'Narration',screenPurpose:'',mediaDescription:'',visualGenerationPrompt:'',textAndLayoutNotes:'',recommendedDuration:'',productionNotes:''});
+const scenes=Array.from({length:7},makeEmptyScene);
+const combinedVisualInstructions=s=>[s.visualGenerationPrompt,s.textAndLayoutNotes].filter(Boolean).join('\n\n');
+const spokenText=s=>[s.narrationA,s.narrationB].filter(Boolean).join('\n\n');
+const displayedText=s=>s.textB||s.textA||'';
 let storyboardScenario = '';
 let saveTimer = null;
 
@@ -310,13 +315,7 @@ async function saveProjectNow() {
     storyboardScenario: storyboardScenario,
     revisionInstructions: $('revisionInstructions').value,
     formatRecommendation: $('formatRecommendation').textContent,
-    scenes: scenes.map(scene => ({
-      avatar: scene.avatar, visual: scene.visual, text: scene.text,
-      textField: scene.textField, speaker: scene.speaker,
-      speechType: scene.speechType,
-      visualInstructionNote: scene.visualInstructionNote,
-      visualInstructions: scene.visualInstructions
-    })),
+    scenes:scenes.map(scene=>({avatar:scene.avatar,visual:scene.visual,avatarVisibility:scene.avatarVisibility,narrationA:scene.narrationA,narrationB:scene.narrationB,textA:scene.textA,textB:scene.textB,speaker:scene.speaker,speechType:scene.speechType,screenPurpose:scene.screenPurpose,mediaDescription:scene.mediaDescription,visualGenerationPrompt:scene.visualGenerationPrompt,textAndLayoutNotes:scene.textAndLayoutNotes,recommendedDuration:scene.recommendedDuration,productionNotes:scene.productionNotes})),
     savedAt: new Date().toISOString()
   };
   try {
@@ -355,7 +354,7 @@ async function restoreProject() {
     selectedScene = Math.min(Math.max(Number(project.selectedScene) || 0, 0), n - 1);
     storyboardScenario = project.storyboardScenario || '';
     if (Array.isArray(project.scenes)) {
-      project.scenes.slice(0, scenes.length).forEach((saved, i) => Object.assign(scenes[i], saved));
+      project.scenes.slice(0,scenes.length).forEach((saved,i)=>{Object.assign(scenes[i],saved);if(scenes[i].speechType==='Reported speech')scenes[i].speechType='Narration';if(!scenes[i].narrationA&&saved.text)scenes[i].narrationA=saved.text;if(!scenes[i].textA&&saved.textField)scenes[i].textA=saved.textField;if(!scenes[i].mediaDescription&&saved.visualInstructionNote)scenes[i].mediaDescription=saved.visualInstructionNote;if(!scenes[i].visualGenerationPrompt)scenes[i].visualGenerationPrompt=saved.imageGenerationPrompt||saved.visualInstructions||saved.videoGenerationPrompt||'';if(!['Show','Hide'].includes(scenes[i].avatarVisibility))scenes[i].avatarVisibility='Show';});
     }
     document.querySelectorAll('input[name="fmt"]').forEach(radio => {
       radio.checked = Number(radio.value) === n;
@@ -447,100 +446,28 @@ function radio(i, k, val, checked, name, desc, media) {
 const img = src => `<img class="thumb" src="${esc(src)}" alt="" onerror="this.style.visibility='hidden'">`;
 const mediaOf = it => it.kind === 'video' ? `<video class="thumb" src="${it.url}#t=0.5" muted preload="metadata"></video>` : img(it.url);
 
-const OFFSCREEN_AVATAR_SCREENS = { 1: [], 3: [2], 5: [2, 4], 7: [2, 4, 6] };
-const OFFSCREEN_AVATAR_NOTE = 'The selected avatar’s voice will be heard during this screen’s narration, but the avatar itself will not be visible in the video.';
-
-function sceneHTML(i) {
-  const s = scenes[i];
-  return `<section class="panel"><h2>Screen ${i + 1} of ${n}</h2>
-    <p class="hint">Choose assets for this screen in the shared catalogue on the right.</p>
-    <h3 class="group-title">Spoken text (${esc(s.speechType === 'Direct speech' ? s.speaker : 'Narrator')})</h3>
-    <textarea data-t="${i}" aria-label="Spoken text for screen ${i + 1}" placeholder="What should the narrator say on this screen?">${esc(s.text)}</textarea>
-    <h3 class="group-title">Text (displayed in video)</h3>
-    <input type="text" data-textfield="${i}" maxlength="100" value="${esc(s.textField)}" placeholder="Optional: heading or short statement (max 100 characters)" aria-label="Displayed text for screen ${i + 1}">
-    <p class="hint">Optional. Maximum 100 characters, including separators. <span data-count="${i}">${s.textField.length} / 100</span></p>
-    <h3 class="group-title">Visual generation instructions</h3>
-    ${s.visualInstructionNote ? `<p class="visual-author-note">${esc(s.visualInstructionNote)}</p>` : ''}
-    <textarea class="visual-instructions" data-visualinstructions="${i}" aria-label="Visual generation prompt for screen ${i + 1}" placeholder="Your visual-generation prompt will appear here. You can edit it or write your own.">${esc(s.visualInstructions)}</textarea>
-    <h3 class="group-title">Screen preview</h3><div id="pv${i}"></div>
-  </section>`;
-}
+function sceneHTML(i){const s=scenes[i];return `<section class="panel"><h2>Screen ${i+1} of ${n}</h2><p class="hint">Choose assets for this screen in the shared catalogue on the right.</p>
+<div class="field-pair"><div><label class="field-label">Avatar visibility</label><select class="field-select" data-i="${i}" data-k="avatarVisibility"><option value="Show" ${s.avatarVisibility==='Show'?'selected':''}>Show avatar</option><option value="Hide" ${s.avatarVisibility==='Hide'?'selected':''}>Hide avatar (keep voice)</option></select></div><div><label class="field-label">Speaker</label><input type="text" data-i="${i}" data-k="speaker" value="${esc(s.speaker)}"></div></div>
+<p class="hint">Hiding the avatar hides only its image; the selected avatar's voice remains active.</p>
+<label class="field-label">Speech type</label><select class="field-select" data-i="${i}" data-k="speechType"><option value="Narration" ${s.speechType==='Narration'?'selected':''}>Narration</option><option value="Direct speech" ${s.speechType==='Direct speech'?'selected':''}>Direct speech</option></select>
+<h3 class="group-title">Narration A</h3><textarea data-narration="A" data-i="${i}" placeholder="First spoken segment...">${esc(s.narrationA)}</textarea>
+<h3 class="group-title">Narration B (optional)</h3><textarea data-narration="B" data-i="${i}" placeholder="Second consecutive segment, same speaker and voice...">${esc(s.narrationB)}</textarea><p class="hint">B follows A and uses the same speaker and avatar voice.</p>
+<h3 class="group-title">On-screen text A</h3><input type="text" data-onscreen="A" data-i="${i}" maxlength="100" value="${esc(s.textA)}"><p class="hint"><span data-count="A-${i}">${s.textA.length} / 100</span></p>
+<h3 class="group-title">On-screen text B (optional)</h3><input type="text" data-onscreen="B" data-i="${i}" maxlength="100" value="${esc(s.textB)}"><p class="hint">B replaces A; they do not appear together. <span data-count="B-${i}">${s.textB.length} / 100</span></p>
+${s.screenPurpose?`<p class="hint"><strong>Screen purpose:</strong> ${esc(s.screenPurpose)}</p>`:''}${s.mediaDescription?`<p class="visual-author-note">${esc(s.mediaDescription)}</p>`:''}
+<h3 class="group-title">Visual generation prompt</h3><textarea class="visual-instructions" data-prompt="visual" data-i="${i}">${esc(s.visualGenerationPrompt)}</textarea>
+${s.recommendedDuration?`<p class="hint">Recommended duration: ${esc(s.recommendedDuration)}</p>`:''}${s.productionNotes?`<p class="hint">Production notes: ${esc(s.productionNotes)}</p>`:''}<h3 class="group-title">Screen preview</h3><div id="pv${i}"></div></section>`;}
 
 function screenListHTML() {
   return `<h2>Storyboard</h2><p class="hint">Select a screen to edit it.</p>` +
-    Array.from({ length: n }, (_, i) => `<button type="button" class="screen-choice ${i === selectedScene ? 'active' : ''}" data-screen="${i}">Screen ${i + 1}${scenes[i].text.trim() ? ' · Ready' : ' · Empty'}</button>`).join('');
+    Array.from({ length: n }, (_, i) => `<button type="button" class="screen-choice ${i === selectedScene ? 'active' : ''}" data-screen="${i}">Screen ${i + 1}${spokenText(scenes[i]).trim() ? ' · Ready' : ' · Empty'}</button>`).join('');
 }
 
-function catalogueHTML() {
-  const i = selectedScene, s = scenes[i];
-  const avs = AV.map(a => radio(i, 'avatar', a[1], s.avatar === a[1], a[0], a[3], img(T(a[2])))).join('');
-  const vis = VG.map(g => `<div class="catalog-section"><h3 class="group-title">${g[0]}</h3><div class="catalog-row" aria-label="${g[0]} choices">${g[1].map(v => radio(i, 'visual', v[1], s.visual === v[1], v[0], v[3], img(T(v[2])))).join('')}</div></div>`).join('');
-  const ups = lib.map(it => {
-    const description = it.uploading ? 'Uploading to Synthesia…' : it.ref ? 'Uploaded to Synthesia' : it.error ? 'Upload failed — select the file again to retry' : (it.kind === 'video' ? 'Uploaded video' : 'Uploaded image');
-    return `<div class="up">${radio(i, 'visual', 'lib:' + it.id, s.visual === 'lib:' + it.id, it.name, description, mediaOf(it))}<input class="ref" type="text" data-ref="${it.id}" value="${esc(it.ref)}" placeholder="Synthesia asset ID or URL" aria-label="Synthesia asset ID or URL for ${esc(it.name)}"><button class="x" data-del="${it.id}" type="button">Remove</button></div>`;
-  }).join('');
-  const avatarIsOffscreen = (OFFSCREEN_AVATAR_SCREENS[n] || []).includes(i + 1);
-  return `<h2>Shared asset catalogue</h2><p class="hint">Selections apply to Screen ${i + 1}.</p>
-    <details class="catalog-accordion" data-catalog-section="avatars" ${catalogueOpen.avatars ? 'open' : ''}>
-      <summary>Avatars</summary><div class="accordion-content">
-        <div class="catalog-row" aria-label="Avatar choices">${avs}</div>
-        ${avatarIsOffscreen ? `<p class="hint">${esc(OFFSCREEN_AVATAR_NOTE)}</p>` : ''}
-      </div>
-    </details>
-    <details class="catalog-accordion" data-catalog-section="visuals" ${catalogueOpen.visuals ? 'open' : ''}>
-      <summary>Backgrounds and visuals</summary><div class="accordion-content">${vis}</div>
-    </details>
-    <details class="catalog-accordion" data-catalog-section="uploads" ${catalogueOpen.uploads ? 'open' : ''}>
-      <summary>My uploads (${lib.length})</summary><div class="accordion-content">
-        ${lib.length ? `<div class="catalog-row uploads-row" aria-label="My uploaded assets">${ups}</div>` : '<p class="hint">Nothing uploaded yet.</p>'}
-      </div>
-    </details>`;
-}
+function catalogueHTML(){const i=selectedScene,s=scenes[i],avs=AV.map(a=>radio(i,'avatar',a[1],s.avatar===a[1],a[0],a[3],img(T(a[2])))).join(''),vis=VG.map(g=>`<div class="catalog-section"><h3 class="group-title">${g[0]}</h3><div class="catalog-row" aria-label="${g[0]} choices">${g[1].map(v=>radio(i,'visual',v[1],s.visual===v[1],v[0],v[3],img(T(v[2])))).join('')}</div></div>`).join(''),ups=lib.map(it=>{const d=it.uploading?'Uploading to Synthesia…':it.ref?'Uploaded to Synthesia':it.error?'Upload failed — select the file again to retry':(it.kind==='video'?'Uploaded video':'Uploaded image');return `<div class="up">${radio(i,'visual','lib:'+it.id,s.visual==='lib:'+it.id,it.name,d,mediaOf(it))}<input class="ref" type="text" data-ref="${it.id}" value="${esc(it.ref)}" placeholder="Synthesia asset ID or URL"><button class="x" data-del="${it.id}" type="button">Remove</button></div>`;}).join('');return `<h2>Shared asset catalogue</h2><p class="hint">Selections apply to Screen ${i+1}.</p><details class="catalog-accordion" data-catalog-section="avatars" ${catalogueOpen.avatars?'open':''}><summary>Avatars</summary><div class="accordion-content"><div class="catalog-row" aria-label="Avatar choices">${avs}</div><p class="hint">The selected avatar supplies the voice whether its image is shown or hidden.</p></div></details><details class="catalog-accordion" data-catalog-section="visuals" ${catalogueOpen.visuals?'open':''}><summary>Backgrounds and visuals</summary><div class="accordion-content">${vis}</div></details><details class="catalog-accordion" data-catalog-section="uploads" ${catalogueOpen.uploads?'open':''}><summary>My uploads (${lib.length})</summary><div class="accordion-content">${lib.length?`<div class="catalog-row uploads-row" aria-label="My uploaded assets">${ups}</div>`:'<p class="hint">Nothing uploaded yet.</p>'}</div></details>`;}
 
-function preview(i) {
-  const s = scenes[i];
-  const avatarIsOffscreen = (OFFSCREEN_AVATAR_SCREENS[n] || []).includes(i + 1);
-  const showAvatar = !avatarIsOffscreen;
-  const a = showAvatar ? AVM[s.avatar] : null;
-  const v = resolve(s.visual);
-  const bg = v.kind === 'video' ? `<video src="${v.src}#t=0.5" muted preload="metadata"></video>` : `<img src="${esc(v.src)}" alt="" onerror="this.style.visibility='hidden'">`;
-  const avatar = a ? `<img class="av" src="${esc(a.src)}" alt="${esc(a.name)}" onerror="this.style.visibility='hidden'">` : '';
-  const cap = s.text.trim() ? esc(s.text.trim()) : '<i>No narration yet</i>';
-  const onscreen = s.textField.trim() ? `<div class="onscreen ${showAvatar ? 'with-avatar' : 'full-screen'}">${esc(s.textField)}</div>` : '';
-  const description = a ? `${esc(a.name)} on “${esc(v.name)}”. Approximate still.` : `Full-screen visual: ${esc(v.name)}. Approximate still.`;
-  $('pv' + i).innerHTML = `<div class="stage">${bg}${avatar}${onscreen}</div><label class="upl preview-upload">+ Upload image or video<input type="file" accept="image/*,video/*" data-up="${i}" hidden></label><div class="cap">${cap}</div><p class="hint">${description}</p>`;
-}
+function preview(i){const s=scenes[i],show=s.avatarVisibility!=='Hide',a=show?AVM[s.avatar]:null,v=resolve(s.visual),bg=v.kind==='video'?`<video src="${v.src}#t=0.5" muted preload="metadata"></video>`:`<img src="${esc(v.src)}" alt="" onerror="this.style.visibility='hidden'">`,avatar=a?`<img class="av" src="${esc(a.src)}" alt="${esc(a.name)}" onerror="this.style.visibility='hidden'">`:'',spoken=spokenText(s).trim()?esc(spokenText(s).trim()).replace(/\n/g,'<br>'):'<i>No narration yet</i>',txt=displayedText(s).trim(),onscreen=txt?`<div class="onscreen ${show?'with-avatar':'full-screen'}">${esc(txt)}</div>`:'',desc=a?`${esc(a.name)} on “${esc(v.name)}”. Approximate still.`:`Full-screen visual: ${esc(v.name)}. Approximate still.`;$('pv'+i).innerHTML=`<div class="stage">${bg}${avatar}${onscreen}</div><label class="upl preview-upload">+ Upload image or video<input type="file" accept="image/*,video/*" data-up="${i}" hidden></label><div class="cap">${spoken}</div><p class="hint">${desc}</p>`;}
 
-function review() {
-  const head = ['Scenario', 'ScenarioDescription'], row = [$('scenario').value.trim(), $('scenarioDescription').value.trim()], warns = [];
-  let totalWords = 0;
-  let html = '<table><tr><th>Screen</th><th>Speaker</th><th>Speech type</th><th>Avatar</th><th>Visual</th><th>Value sent</th><th>Spoken text</th><th>Words / duration</th><th>On-screen text</th><th>Visual generation instructions</th></tr>';
-  for (let i = 0; i < n; i++) {
-    const s = scenes[i], v = resolve(s.visual);
-    const w = s.text.trim() ? s.text.trim().split(/\s+/).length : 0;
-    totalWords += w;
-    head.push('Speaker' + (i + 1), 'SpeechType' + (i + 1), 'Avatar' + (i + 1), 'Background' + (i + 1), 'Text' + (i + 1), 'Onscreen' + (i + 1), 'VisualInstructions' + (i + 1));
-    row.push(s.speaker, s.speechType, s.avatar, v.value, s.text, s.textField, combinedVisualInstructions(s));
-    html += `<tr><td>${i + 1}</td><td>${esc(s.speaker || 'Narrator')}</td><td>${esc(s.speechType || 'Narration')}</td><td>${esc(AVM[s.avatar]?.name || '')}</td><td>${esc(v.name)}</td><td>${v.missing ? '<i>missing</i>' : esc(v.value)}</td><td>${esc(s.text || '')}</td><td>${w} (≈${Math.round(w / 2.6)} s)</td><td>${esc(s.textField || '')}</td><td>${esc(combinedVisualInstructions(s))}</td></tr>`;
-    if (!w) warns.push(`Screen ${i + 1} has no spoken text.`);
-    if (s.speechType === 'Direct speech' && (OFFSCREEN_AVATAR_SCREENS[n] || []).includes(i + 1)) warns.push(`Screen ${i + 1} is marked Direct speech, but the selected Synthesia template hides the avatar on this screen. Use a visible-avatar screen or change this to Reported speech.`);
-    if (s.speechType === 'Direct speech' && !(s.speaker || '').trim()) warns.push(`Screen ${i + 1} needs a named speaker for direct speech.`);
-    if (v.missing) warns.push(`Screen ${i + 1} uses “${esc(v.name)}”, which needs a Synthesia asset ID or URL (add it under My uploads).`);
-    if (s.textField.length > 100) warns.push(`Screen ${i + 1} has more than 100 characters of on-screen text.`);
-    if (!s.visualInstructions.trim()) warns.push(`Screen ${i + 1} has no visual generation instructions yet.`);
-  }
-  $('review').innerHTML = html + '</table>';
-  $('warns').innerHTML = warns.length ? `<div class="warn">${warns.join('<br>')}</div>` : '';
-  const duration = Math.round(totalWords / 2.6);
-  const minutes = Math.floor(duration / 60);
-  const seconds = duration % 60;
-  $('estimatedDuration').textContent = totalWords
-    ? `Estimated narration: about ${minutes ? minutes + ' min ' : ''}${seconds} sec (spoken text only)`
-    : 'Estimated duration: add spoken text to calculate.';
-  const cell = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-  csv = '\uFEFF' + [head, row].map(r => r.map(cell).join(',')).join('\r\n');
-  return warns;
-}
+function review(){const head=['Scenario','ScenarioDescription'],row=[$('scenario').value.trim(),$('scenarioDescription').value.trim()],warns=[];let totalWords=0,html='<table><tr><th>Screen</th><th>Speaker</th><th>Speech type</th><th>Avatar visibility</th><th>Avatar</th><th>Visual</th><th>Narration A</th><th>Narration B</th><th>Text A</th><th>Text B</th><th>Visual generation instructions</th></tr>';for(let i=0;i<n;i++){const s=scenes[i],v=resolve(s.visual),spoken=spokenText(s).trim(),w=spoken?spoken.split(/\s+/).length:0;totalWords+=w;head.push('Speaker'+(i+1),'SpeechType'+(i+1),'AvatarVisibility'+(i+1),'Avatar'+(i+1),'Background'+(i+1),'NarrationA'+(i+1),'NarrationB'+(i+1),'TextA'+(i+1),'TextB'+(i+1),'VisualPrompt'+(i+1),'TextLayoutNotes'+(i+1));row.push(s.speaker,s.speechType,s.avatarVisibility,s.avatar,v.value,s.narrationA,s.narrationB,s.textA,s.textB,s.visualGenerationPrompt,s.textAndLayoutNotes);html+=`<tr><td>${i+1}</td><td>${esc(s.speaker||'Narrator')}</td><td>${esc(s.speechType||'Narration')}</td><td>${esc(s.avatarVisibility)}</td><td>${esc(AVM[s.avatar]?.name||'')}</td><td>${esc(v.name)}</td><td>${esc(s.narrationA||'')}</td><td>${esc(s.narrationB||'')}</td><td>${esc(s.textA||'')}</td><td>${esc(s.textB||'')}</td><td>${esc(combinedVisualInstructions(s))}</td></tr>`;if(!spoken)warns.push(`Screen ${i+1} has no spoken text.`);if(!['Show','Hide'].includes(s.avatarVisibility))warns.push(`Screen ${i+1} needs Avatar Visibility set to Show or Hide.`);if(s.speechType==='Direct speech'&&(!(s.speaker||'').trim()||s.speaker==='Narrator'))warns.push(`Screen ${i+1} needs a named character for direct speech.`);if(v.missing)warns.push(`Screen ${i+1} uses “${esc(v.name)}”, which needs a Synthesia asset ID or URL (add it under My uploads).`);if(s.textA.length>100||s.textB.length>100)warns.push(`Screen ${i+1} has on-screen text over 100 characters in one of its fields.`);if(s.textB.trim()&&!s.narrationB.trim())warns.push(`Screen ${i+1} has Text B but no Narration B. Add Narration B or clear Text B.`);if(!s.visualGenerationPrompt.trim())warns.push(`Screen ${i+1} has no visual generation prompt yet.`);} $('review').innerHTML=html+'</table>';$('warns').innerHTML=warns.length?`<div class="warn">${warns.join('<br>')}</div>`:'';const duration=Math.round(totalWords/2.6),minutes=Math.floor(duration/60),seconds=duration%60;$('estimatedDuration').textContent=totalWords?`Estimated narration: about ${minutes?minutes+' min ':''}${seconds} sec (spoken text only)`:'Estimated duration: add spoken text to calculate.';const cell=v=>'"'+String(v??'').replace(/"/g,'""')+'"';csv='\uFEFF'+[head,row].map(r=>r.map(cell).join(',')).join('\r\n');return warns;}
 
 function render() {
   if (selectedScene >= n) selectedScene = n - 1;
@@ -633,21 +560,7 @@ document.addEventListener('click', async e => {
   scheduleProjectSave();
 });
 
-document.addEventListener('input', e => {
-  const t = e.target;
-  if (t.dataset.t !== undefined) {
-    scenes[+t.dataset.t].text = t.value; preview(+t.dataset.t); $('screenList').innerHTML = screenListHTML(); review(); scheduleProjectSave();
-  } else if (t.dataset.textfield !== undefined) {
-    const i = +t.dataset.textfield; scenes[i].textField = t.value;
-    const counter = document.querySelector(`[data-count="${i}"]`);
-    if (counter) counter.textContent = `${t.value.length} / 100`;
-    preview(i); review(); scheduleProjectSave();
-  } else if (t.dataset.visualinstructions !== undefined) {
-    scenes[+t.dataset.visualinstructions].visualInstructions = t.value; review(); scheduleProjectSave();
-  } else if (t.id === 'scenario' || t.id === 'scenarioDescription') {
-    review(); scheduleProjectSave();
-  }
-});
+document.addEventListener('input',e=>{const t=e.target;if(t.dataset.narration!==undefined){const i=+t.dataset.i;scenes[i][t.dataset.narration==='A'?'narrationA':'narrationB']=t.value;preview(i);$('screenList').innerHTML=screenListHTML();review();scheduleProjectSave();}else if(t.dataset.onscreen!==undefined){const i=+t.dataset.i,k=t.dataset.onscreen==='A'?'textA':'textB';scenes[i][k]=t.value;const c=document.querySelector(`[data-count="${t.dataset.onscreen}-${i}"]`);if(c)c.textContent=`${t.value.length} / 100`;preview(i);review();scheduleProjectSave();}else if(t.dataset.prompt!==undefined){const i=+t.dataset.i;scenes[i].visualGenerationPrompt=t.value;review();scheduleProjectSave();}else if(t.id==='scenario'||t.id==='scenarioDescription'){review();scheduleProjectSave();}});
 
 $('recommendFormat').addEventListener('click', async () => {
 
@@ -712,15 +625,7 @@ $('reviseStoryboard').addEventListener('click', async () => {
   output.textContent = 'Gemini is reviewing your instructions and revising the storyboard...';
 
   try {
-    const currentScreens = scenes.slice(0, n).map((s, i) => ({
-      screenNumber: i + 1,
-      speaker: s.speaker,
-      speechType: s.speechType,
-      narration: s.text,
-      onScreenText: s.textField,
-      mediaDescription: s.visualInstructionNote,
-      imageGenerationPrompt: s.visualInstructions
-    }));
+    const currentScreens=scenes.slice(0,n).map((s,i)=>({screenNumber:i+1,speaker:s.speaker,speechType:s.speechType,avatarVisibility:s.avatarVisibility,narrationA:s.narrationA,narrationB:s.narrationB,textA:s.textA,textB:s.textB,screenPurpose:s.screenPurpose,mediaDescription:s.mediaDescription,visualGenerationPrompt:s.visualGenerationPrompt,textAndLayoutNotes:s.textAndLayoutNotes,recommendedDuration:s.recommendedDuration,productionNotes:s.productionNotes}));
 
     const result = await callAIBackend('reviseStoryboard', {
       scenario: scenario,
@@ -736,18 +641,7 @@ $('reviseStoryboard').addEventListener('click', async () => {
       throw new Error('Gemini returned an invalid revised storyboard. Your existing storyboard has been kept.');
     }
 
-    result.screens.forEach((screen, i) => {
-      scenes[i].text = screen.narration || '';
-      scenes[i].textField = screen.onScreenText || '';
-      scenes[i].speaker = screen.speaker || 'Narrator';
-      scenes[i].speechType = screen.speechType || 'Narration';
-      scenes[i].visualInstructionNote =
-        screen.mediaDescription && screen.mediaDescription !== 'Not required'
-          ? screen.mediaDescription : '';
-      scenes[i].visualInstructions =
-        screen.imageGenerationPrompt && screen.imageGenerationPrompt !== 'Not required'
-          ? screen.imageGenerationPrompt : '';
-    });
+    result.screens.forEach((screen,i)=>applyStoryboardScreen(scenes[i],screen));
 
     n = revisedCount;
     storyboardScenario = scenario;
@@ -778,8 +672,9 @@ $('generateStoryboard').addEventListener('click', async () => {
     output.textContent = 'Please enter the scenario description first.';
     return;
   }
-  const hasExistingStoryboard = scenes.slice(0, n).some(scene =>
-    scene.text.trim() || scene.textField.trim() || scene.visualInstructions.trim()
+  const hasExistingStoryboard = scenes.slice(0,n).some(scene =>
+    scene.narrationA.trim() || scene.narrationB.trim() || scene.textA.trim() ||
+    scene.textB.trim() || scene.visualGenerationPrompt.trim()
   );
   if (hasExistingStoryboard && storyboardScenario && scenario !== storyboardScenario) {
     if (!confirm('You are about to generate a storyboard from a different scenario. This will replace the current storyboard. Continue?')) return;
@@ -801,19 +696,7 @@ $('generateStoryboard').addEventListener('click', async () => {
     n = screenCount;
     storyboardScenario = scenario;
 
-result.screens.forEach((screen, i) => {
-  scenes[i].text = screen['Narration'] || '';
-  scenes[i].textField = screen['Text'] || '';
-  scenes[i].speaker = screen['Speaker'] || 'Narrator';
-  scenes[i].speechType = screen['Speech Type'] || 'Narration';
-
-  scenes[i].visualInstructionNote =
-    screen['Media Description'] && screen['Media Description'] !== 'Not required'
-      ? screen['Media Description'] : '';
-  scenes[i].visualInstructions =
-    screen['Image Generation Prompt'] && screen['Image Generation Prompt'] !== 'Not required'
-      ? screen['Image Generation Prompt'] : '';
-});
+result.screens.forEach((screen,i)=>applyStoryboardScreen(scenes[i],screen));
 
     render();
 
@@ -828,6 +711,8 @@ result.screens.forEach((screen, i) => {
   }
 
 });
+
+function applyStoryboardScreen(scene,screen){const get=(a,b)=>screen[a]!==undefined?screen[a]:(screen[b]!==undefined?screen[b]:'');scene.speaker=get('Speaker','speaker')||'Narrator';scene.speechType=get('Speech Type','speechType')||'Narration';if(scene.speechType==='Reported speech')scene.speechType='Narration';scene.avatarVisibility=get('Avatar Visibility','avatarVisibility')||'Show';scene.narrationA=get('Narration A','narrationA');scene.narrationB=get('Narration B','narrationB');scene.textA=get('Text A','textA');scene.textB=get('Text B','textB');scene.screenPurpose=get('Screen Purpose','screenPurpose');scene.mediaDescription=get('Media Description','mediaDescription');scene.visualGenerationPrompt=get('Visual Generation Prompt','visualGenerationPrompt')||get('Image Generation Prompt','imageGenerationPrompt');scene.textAndLayoutNotes=get('Text and Layout Notes','textAndLayoutNotes');scene.recommendedDuration=get('Recommended Duration','recommendedDuration');scene.productionNotes=get('Production Notes','productionNotes');}
 
 async function wait(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
 
@@ -861,22 +746,19 @@ $('generateVideo').addEventListener('click', async () => {
   const blockingWarnings = [];
   for (let i = 0; i < n; i++) {
     const s = scenes[i], visual = resolve(s.visual);
-    if (!s.text.trim()) blockingWarnings.push('Screen ' + (i + 1) + ' needs narration.');
+    if (!s.narrationA.trim() && !s.narrationB.trim()) blockingWarnings.push('Screen ' + (i + 1) + ' needs narration.');
     if (visual.missing || !visual.value) blockingWarnings.push('Screen ' + (i + 1) + ' needs a Synthesia visual asset ID or URL.');
     if (!s.avatar || !AVM[s.avatar]) blockingWarnings.push('Please select an avatar for Screen ' + (i + 1) + '.');
-    if (s.textField.length > 100) blockingWarnings.push('Screen ' + (i + 1) + ' has more than 100 characters of on-screen text.');
+    if (s.textA.length > 100 || s.textB.length > 100) blockingWarnings.push('Screen ' + (i + 1) + ' has more than 100 characters in an on-screen text field.');
+    if (s.textB.trim() && !s.narrationB.trim()) blockingWarnings.push('Screen ' + (i + 1) + ' has Text B but no Narration B. Add Narration B or clear Text B.');
+    if (!['Show','Hide'].includes(s.avatarVisibility)) blockingWarnings.push('Screen ' + (i + 1) + ' needs avatar visibility set to Show or Hide.');
   }
   if (blockingWarnings.length) {
     statusBox.textContent = 'Please correct these items before generating the video.';
     resultBox.innerHTML = '<div class="warn">' + blockingWarnings.map(esc).join('<br>') + '</div>';
     return;
   }
-  const videoScenes = scenes.slice(0, n).map((s, i) => ({
-    text: s.text,
-    onscreen: s.textField,
-    background: resolve(s.visual).value,
-    avatar: s.avatar
-  }));
+  const videoScenes=scenes.slice(0,n).map(s=>({narrationA:s.narrationA,narrationB:s.narrationB,textA:s.textA,textB:s.textB,avatarVisibility:s.avatarVisibility,background:resolve(s.visual).value,avatar:s.avatar}));
   button.disabled = true; $('download').disabled = true;
   statusBox.textContent = 'Sending your reviewed ' + n + '-screen storyboard to Synthesia in test mode...';
   resultBox.innerHTML = '';
@@ -914,12 +796,7 @@ $('startNewScenario').addEventListener('click', async () => {
     scenes.forEach(scene => {
       scene.avatar = AV[0][1];
       scene.visual = VG[0][1][0][1];
-      scene.text = '';
-      scene.textField = '';
-      scene.speaker = 'Narrator';
-      scene.speechType = 'Narration';
-      scene.visualInstructionNote = '';
-      scene.visualInstructions = '';
+      Object.assign(scene,makeEmptyScene());
     });
     document.querySelectorAll('input[name="fmt"]').forEach(radio => {
       radio.checked = radio.value === '1';
